@@ -1,0 +1,51 @@
+"""python -m plate_measure FOLDER, or four capture files"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import measure, measure_folder, read_capture
+from .folder import NAMES
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="plate_measure", description=(
+        "Measure a plate from full-screen iMSNC camera captures, one per corner, each with "
+        "the plate corner exactly under the green crosshair. Give one folder holding "
+        + ", ".join(NAMES) + "; or four picture files, one per corner."))
+    p.add_argument("captures", nargs="+", metavar="folder or capture.png")
+    p.add_argument("--read-only", action="store_true",
+                   help="only show the position read from each capture")
+    p.add_argument("--json", action="store_true")
+    a = p.parse_args(argv)
+    try:
+        if len(a.captures) == 1 and Path(a.captures[0]).is_dir() and not a.read_only:
+            readings, result = measure_folder(a.captures[0])
+        else:
+            readings = [read_capture(f) for f in a.captures]
+            result = None if a.read_only else measure([(r.x, r.y) for r in readings])
+    except ValueError as error:
+        print(f"Not measured. {error}", file=sys.stderr)
+        return 2
+    if a.json:
+        print(json.dumps({"readings": [{"file": r.name, "x": r.x, "y": r.y} for r in readings],
+                          "plate": result and result.to_dict()}, indent=2))
+        return 0
+    for r in readings:
+        print(f"{r.name}: X {r.x:.1f}  Y {r.y:.1f}")
+    if result:
+        print(f"\nLength   {result.length_high_y:.1f} mm (high Y)   {result.length_low_y:.1f} mm (low Y)")
+        print(f"Width    {result.width_left:.1f} mm (left)     {result.width_right:.1f} mm (right)")
+        print(f"Rotation {result.rotation:.3f} degrees (the two edges differ by "
+              f"{abs(result.edge_rotation_difference):.3f})")
+        for name, angle in result.angles.items():
+            print(f"Angle    {name.replace('_', ' '):<11}{angle:.2f} degrees")
+        print(f"Diagonals differ by {abs(result.diagonal_difference):.1f} mm")
+        print("\nAssumes each corner is exactly under the crosshair, the plate has not moved and "
+              "the X/Y zero\nhas not changed between pictures. Compare the X/Y above with the "
+              "pictures before using them.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
