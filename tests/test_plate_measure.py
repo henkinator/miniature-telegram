@@ -7,6 +7,7 @@ from PIL import Image
 
 from plate_measure import FolderError, ScreenError, measure, measure_folder, read_capture
 from plate_measure.__main__ import main
+from plate_measure.corner import CornerNotFound, finder
 from plate_measure.screen import SHAPES
 
 BARS = [(1, -1, 16, 2), (16, 0, 19, 12), (16, 15, 19, 26), (1, 25, 16, 28),
@@ -116,3 +117,36 @@ def test_command_line(tmp_path, capsys):
     assert "Length" in capsys.readouterr().out
     assert main([str(tmp_path / "1 top left.png")]) == 2
     assert "Not measured" in capsys.readouterr().err
+
+
+class Found:
+    def __init__(self, *corners):
+        self.corners = [type("C", (), {"x": x, "y": y})() for x, y in corners]
+
+
+def test_found_corner_becomes_machine_position(tmp_path):
+    p = screen(tmp_path / "a.png", 1000, 500, shift=-1)
+    r = read_capture(p)
+    at = finder(2.0, lambda im, box: Found((521 + 20, 490 + 10), (900, 800)))(p, r)
+    assert at == (1010.0, 495.0)      # right is +X, down is -Y; the far one is ignored
+
+
+@pytest.mark.parametrize("corners", [[], [(900, 800)], [(530, 490), (520, 480)]])
+def test_unclear_corner_is_refused(tmp_path, corners):
+    p = screen(tmp_path / "a.png", 1000, 500)
+    with pytest.raises(CornerNotFound):
+        finder(2.0, lambda im, box: Found(*corners))(p, read_capture(p))
+
+
+def test_refused_picture_needs_a_person(tmp_path):
+    save(tmp_path, plate())
+    def locate(path, r):
+        if path.stem == "4 bottom left":
+            raise CornerNotFound(f"{r.name}: no clear corner")
+        return r.x, r.y
+    with pytest.raises(FolderError, match="4 bottom left.png"):
+        measure_folder(tmp_path, locate)
+    _, r = measure_folder(tmp_path, locate, confirmed=["4 bottom left"])
+    assert r.length_low_y == pytest.approx(6000, abs=.2)
+    with pytest.raises(FolderError, match="Unknown"):
+        measure_folder(tmp_path, locate, confirmed=["bottom"])

@@ -35,7 +35,19 @@ Four picture files without the repeat also work, in any order. Add `--json` for 
     python3 -m plate_measure --read-only "path/to/capture.png"
 
 Open every picture and compare its X/Y and its corner with the output before passing numbers
-on. The tool cannot see whether the plate corner really is under the crosshair.
+on.
+
+### Find the corners in the pictures
+
+With the separate `plate_vision` module on the Python path, the corner may sit anywhere within
+25 mm of the crosshair. The scale is screen pixels per mm at the plate's top, measured on the
+machine. It is not stored here:
+
+    python3 -m plate_measure "path/to/folder" --px-per-mm SCALE
+
+A picture without one clear corner stops the measurement. Show that picture to the operator. Only
+if they say the corner is exactly under the crosshair, add `--under-crosshair "4 bottom left"`.
+Never add it on your own.
 
 ## Test
 
@@ -45,8 +57,7 @@ The tests draw their own screens, so no real capture is needed.
 
 ## Gotchas
 
-- A corner beside the crosshair gives a wrong plate without any warning. Finding the corner in
-  the picture is not built in yet; `measure_folder(folder, locate=...)` is where it goes.
+- Without `--px-per-mm`, a corner beside the crosshair gives a wrong plate without any warning.
 - Snipping Tool saves 1919 x 1079, and the screen can be a pixel off between pictures. The
   reader measures from the crosshair, so never use fixed screen positions.
 - Other screen sizes or a changed iMSNC layout are refused, not guessed.

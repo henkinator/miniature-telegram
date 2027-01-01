@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from . import measure, measure_folder, read_capture
+from .corner import finder
 from .folder import NAMES
 
 
@@ -16,11 +17,22 @@ def main(argv=None):
     p.add_argument("captures", nargs="+", metavar="folder or capture.png")
     p.add_argument("--read-only", action="store_true",
                    help="only show the position read from each capture")
+    p.add_argument("--px-per-mm", type=float, metavar="SCALE",
+                   help="find each corner in the picture (folder only, needs plate_vision)")
+    p.add_argument("--under-crosshair", action="append", default=[], metavar="NAME",
+                   help="with --px-per-mm: a person has confirmed this picture, such as "
+                        "'4 bottom left', has the corner exactly under the crosshair")
     p.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
     try:
-        if len(a.captures) == 1 and Path(a.captures[0]).is_dir() and not a.read_only:
-            readings, result = measure_folder(a.captures[0])
+        is_folder = len(a.captures) == 1 and Path(a.captures[0]).is_dir() and not a.read_only
+        if (a.px_per_mm is not None or a.under_crosshair) and not is_folder:
+            raise ValueError("--px-per-mm and --under-crosshair need one folder.")
+        if a.under_crosshair and a.px_per_mm is None:
+            raise ValueError("--under-crosshair is only used with --px-per-mm.")
+        if is_folder:
+            locate = None if a.px_per_mm is None else finder(a.px_per_mm)
+            readings, result = measure_folder(a.captures[0], locate, a.under_crosshair)
         else:
             readings = [read_capture(f) for f in a.captures]
             result = None if a.read_only else measure([(r.x, r.y) for r in readings])
@@ -41,9 +53,12 @@ def main(argv=None):
         for name, angle in result.angles.items():
             print(f"Angle    {name.replace('_', ' '):<11}{angle:.2f} degrees")
         print(f"Diagonals differ by {abs(result.diagonal_difference):.1f} mm")
-        print("\nAssumes each corner is exactly under the crosshair, the plate has not moved and "
-              "the X/Y zero\nhas not changed between pictures. Compare the X/Y above with the "
-              "pictures before using them.")
+        for name, (x, y) in result.corners.items():
+            print(f"Corner   {name.replace('_', ' '):<11}X {x:.1f}  Y {y:.1f}")
+        how = ("Corners were found in the pictures, except those confirmed by a person."
+               if a.px_per_mm else "Assumes each corner is exactly under the crosshair.")
+        print(f"\n{how}\nAssumes the plate has not moved and the X/Y zero has not changed between "
+              "pictures.\nCompare the X/Y above with the pictures before using them.")
     return 0
 
 
