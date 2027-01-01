@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+# Camera captures show customer work
+*.png
+*.mp4
