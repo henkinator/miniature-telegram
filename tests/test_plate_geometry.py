@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from plate_geometry import (CalibrationError, CameraModel, CornerView, GeometryError,
-                            Shot, calibrate, measure_plate)
+                            Shot, calibrate, calibrate_from_moves, measure_plate)
 from plate_geometry.__main__ import main
 
 SIZE = (1600, 1200)
@@ -181,6 +181,57 @@ def test_one_height_with_measured_camera_height():
                   position_std=0, known={"height": (700.0, 5.0)})
     assert np.allclose(r.model.locate([300, 900], [0, 0, 0], 10),
                        cam.locate([300, 900], [0, 0, 0], 10), atol=.05)
+
+
+def moves_for(cam, height, ref, rng=None):
+    px = np.array([ref, ref - [90, 0], ref - [0, 80]], float)
+    stop = views_at(cam, np.array([500.0, 900.0]), height, px)
+    if rng is not None:
+        px = px + rng.normal(0, 1.0, px.shape)
+    return [CornerView("A", *p, *s) for p, s in zip(px, stop)]
+
+
+MOVES = dict(camera_gap=(600.0, 100.0), position_std=0.05, tilt_std_deg=2.0, k1_std=0.1)
+
+
+@pytest.mark.parametrize("mirrored", [False, True])
+def test_calibration_from_moves(mirrored):
+    ref = np.array([800.0, 600.0])
+    cam = camera(mirrored=mirrored, tilt_x=0, tilt_y=0, k1=0, cx=800.0, cy=600.0)
+    r = calibrate_from_moves(moves_for(cam, 20, ref), SIZE, ref, surface_height=20,
+                             pixel_std=1.0, **MOVES)
+    assert r.model.mirrored == mirrored and r.rms_px < 1e-6
+    assert r.model.rotation == pytest.approx(cam.rotation)
+    px = [[820, 640]]
+    assert np.allclose(r.model.locate(px, [0, 0, 0], 20) + [120, -45],
+                       cam.locate(px, [0, 0, 0], 20))
+    with pytest.raises(CalibrationError, match="move in X"):
+        calibrate_from_moves(moves_for(cam, 20, ref)[:2], SIZE, ref, surface_height=20,
+                             pixel_std=1.0, **MOVES)
+
+
+def test_error_estimate_after_calibration_from_moves():
+    """Random cameras, so tilt, lens and distance really differ from the guess."""
+    ref, truth, z = np.array([800.0, 600.0]), rectangle(12020, 2500), []
+    for seed in range(150):
+        rng = np.random.default_rng(seed)
+        gap = rng.normal(600, 100)
+        cam = camera(height=20 + gap, f=2.5 * gap, k1=rng.normal(0, 0.1), cx=800.0, cy=600.0,
+                     tilt_x=rng.normal(0, np.radians(2)), tilt_y=rng.normal(0, np.radians(2)))
+        model = calibrate_from_moves(moves_for(cam, 20, ref, rng), SIZE, ref,
+                                     surface_height=20, pixel_std=1.0, **MOVES).model
+        views = []
+        for i, side in enumerate([(-40, 40), (40, 40), (40, -40), (-40, -40)]):
+            v = corner_views(cam, truth, 20 + rng.normal(0, 3), pixel=tuple(ref + side))[i]
+            views.append(CornerView(v.corner, v.u + rng.normal(), v.v + rng.normal(),
+                                    v.machine_x, v.machine_y))
+        p = measure_plate(views, model, surface_height=20, surface_height_std=0,
+                          corner_height_std=3.0, pixel_std=1.0, position_std=0.05)
+        z.append(np.concatenate([(p.sides - [12020, 2500, 12020, 2500]) / p.sides_std,
+                                 (p.angles - 90) / p.angles_std,
+                                 [(p.rotation - 2) / p.rotation_std]]))
+    rms = np.sqrt(np.mean(np.square(z), axis=0))
+    assert np.all((rms > 0.75) & (rms < 1.3)), rms
 
 
 def test_impossible_measurements():

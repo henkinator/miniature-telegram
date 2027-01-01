@@ -21,6 +21,17 @@ spread over the picture). With one thickness, add `--camera-height MM STD`.
 If the camera moves with the torch Z, add a `machine_z` column and
 `--camera-moves-with-z`.
 
+### Without torch marks
+
+    python -m plate_geometry calibrate-moves views.csv --out camera.json --image-size W H \
+      --reference U V --surface-height MM --camera-gap MM STD --tilt-std DEG --k1-std K \
+      --pixel-std PX --position-std MM
+
+Uses pictures of one plate corner after small moves in X and in Y. Positions then
+mean the point under the reference pixel (a crosshair), not the torch. That is
+enough for side lengths, rotation and squareness of plates of about the same
+thickness, with corners near the reference pixel.
+
 ## Measure
 
     python -m plate_geometry measure corners.csv --calibration camera.json \
