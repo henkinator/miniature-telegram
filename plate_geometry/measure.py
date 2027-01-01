@@ -49,12 +49,14 @@ class PlateMeasurement:
 
 
 def measure_plate(views, model, *, surface_height, surface_height_std,
-                  pixel_std, position_std):
+                  corner_height_std, pixel_std, position_std):
     """Measure a convex plate from one or more views of each corner.
 
     surface_height is the plate TOP: support height plus thickness, from the
-    same reference as in the calibration. surface_height_std should include
-    warping and slat wear.
+    same reference as in the calibration. surface_height_std is the
+    error common to the whole plate (thickness, support height).
+    corner_height_std is how much single corners may sit above or below that,
+    from warping and uneven slats; it matters most on long plates.
 
     The error estimate covers corner detection, machine position, plate height
     and calibration. It does not cover errors in the machine's own axes or a
@@ -64,7 +66,7 @@ def measure_plate(views, model, *, surface_height, surface_height_std,
     names = list(dict.fromkeys(v.corner for v in views))
     if len(names) < 3:
         raise GeometryError("At least three different corners are needed.")
-    if min(surface_height_std, pixel_std, position_std) < 0:
+    if min(surface_height_std, corner_height_std, pixel_std, position_std) < 0:
         raise GeometryError("Standard deviations cannot be negative.")
     pixels = np.array([(v.u, v.v) for v in views], float)
     machine = np.array([(v.machine_x, v.machine_y, v.machine_z) for v in views], float)
@@ -91,6 +93,9 @@ def measure_plate(views, model, *, surface_height, surface_height_std,
     for i in range(len(views)):
         j = np.column_stack([du[i], dv[i]]) * px_std[i]
         own[2*i:2*i+2, 2*i:2*i+2] = j @ j.T + np.eye(2) * position_std ** 2
+    # Height error of each corner, common to all views of that corner.
+    by_corner = np.repeat(which[:, None] == which, 2, 0).repeat(2, 1)
+    own += by_corner * np.outer(js[:, 10], js[:, 10]) * corner_height_std ** 2
     cov_views = js @ cov_shared @ js.T + own
 
     warnings = _range_warnings(model, pixels, machine, surface_height)

@@ -24,12 +24,15 @@ If the camera moves with the torch Z, add a `machine_z` column and
 ## Measure
 
     python -m plate_geometry measure corners.csv --calibration camera.json \
-      --surface-height MM --surface-height-std MM --pixel-std PX --position-std MM
+      --surface-height MM --surface-height-std MM --corner-height-std MM \
+      --pixel-std PX --position-std MM
 
 One CSV row per corner picture: `corner,u,v,machine_x,machine_y` (and optionally
 `machine_z`, `pixel_std`). Repeat a corner name to average several pictures.
 `surface-height` is the plate top: support height plus thickness, from the same
-reference as `target_height`.
+reference as `target_height`. `surface-height-std` is the error common to the
+whole plate; `corner-height-std` is how unevenly the corners may sit, which
+matters most on long plates.
 
 ## Limits
 

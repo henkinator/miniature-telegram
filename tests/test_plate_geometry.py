@@ -102,20 +102,24 @@ def test_camera_on_torch_z_can_use_one_mark():
     assert np.allclose(r.model.locate([300, 900], m, 30), cam.locate([300, 900], m, 30), atol=.05)
 
 
-def test_error_estimate_matches_actual_errors():
+@pytest.mark.parametrize("w,h", [(3000, 1500), (12020, 2500)])
+def test_error_estimate_matches_actual_errors(w, h):
     """Repeat calibration + measurement with random noise: the stated standard
     deviations must match the real spread."""
-    cam, truth, height = camera(), rectangle(), 40.0
+    cam, truth, height = camera(), rectangle(w, h), 40.0
     z = []
     for seed in range(60):
         rng = np.random.default_rng(seed)
         model = calibrate(shots_for(cam, rng), SIZE, target_std=0.2, **NOISE).model
         h_err = rng.normal(0, 1.0)
-        p = measure_plate(corner_views(cam, truth, height, rng), model,
-                          surface_height=height + h_err, surface_height_std=1.0, **NOISE)
+        # Corners sit unevenly and are photographed in different parts of the picture.
+        views = [corner_views(cam, truth, height + rng.normal(0, 2.0), rng, pixel=px)[i]
+                 for i, px in enumerate([(300., 900.), (1300., 900.), (1300., 300.), (300., 300.)])]
+        p = measure_plate(views, model, surface_height=height + h_err, surface_height_std=1.0,
+                          corner_height_std=2.0, **NOISE)
         z.append(np.concatenate([
             ((p.corners - truth) / p.corner_std).ravel(),
-            (p.sides - [3000, 1500, 3000, 1500]) / p.sides_std,
+            (p.sides - [w, h, w, h]) / p.sides_std,
             (p.angles - 90) / p.angles_std,
             [(p.rotation - 2) / p.rotation_std,
              p.diagonal_difference / p.diagonal_difference_std]]))
@@ -128,7 +132,7 @@ def test_out_of_square_plate():
     c = rectangle(deg=-3.0)
     c[2] += [12, 0]
     p = measure_plate(corner_views(cam, c[[2, 0, 3, 1]], 20), cam, surface_height=20,
-                      surface_height_std=0, **NOISE)
+                      surface_height_std=0, corner_height_std=0, **NOISE)
     assert np.allclose(p.corners, c, atol=1e-6)        # sorted whatever the input order
     assert p.names == ["B", "D", "A", "C"]
     diag = np.linalg.norm(c[2] - c[0]) - np.linalg.norm(c[3] - c[1])
@@ -139,14 +143,14 @@ def test_out_of_square_plate():
 def test_rotation_range(deg):
     cam = camera()
     p = measure_plate(corner_views(cam, rectangle(deg=deg, at=(4000, 4000)), 20), cam,
-                      surface_height=20, surface_height_std=0, **NOISE)
+                      surface_height=20, surface_height_std=0, corner_height_std=0, **NOISE)
     assert p.rotation == pytest.approx(deg, abs=1e-6)
 
 
 def test_repeated_views():
     cam, c = camera(), rectangle()
     views = corner_views(cam, c, 20) + corner_views(cam, c[:1], 20, pixel=(1000.0, 800.0))
-    kw = dict(surface_height=20, surface_height_std=0, **NOISE)
+    kw = dict(surface_height=20, surface_height_std=0, corner_height_std=0, **NOISE)
     p = measure_plate(views, cam, **kw)
     assert p.corner_std[0, 0] < p.corner_std[1, 0] and not p.warnings
     bad = CornerView("A", 1000, 800, views[-1].machine_x + 3, views[-1].machine_y)
@@ -181,7 +185,7 @@ def test_one_height_with_measured_camera_height():
 
 def test_impossible_measurements():
     cam, c = camera(), rectangle()
-    kw = dict(surface_height_std=0, **NOISE)
+    kw = dict(surface_height_std=0, corner_height_std=0, **NOISE)
     with pytest.raises(GeometryError, match="above the camera"):
         measure_plate(corner_views(cam, c, 20), cam, surface_height=800, **kw)
     with pytest.raises(GeometryError, match="three"):
@@ -206,5 +210,6 @@ def test_command_line(tmp_path, capsys):
                  "1600", "1200", "--target-std", "0.2", *std]) == 0
     capsys.readouterr()
     assert main(["measure", write("c.csv", corner_views(cam, c, 40)), "--calibration", cal,
-                 "--surface-height", "40", "--surface-height-std", "1", *std]) == 0
+                 "--surface-height", "40", "--surface-height-std", "1",
+                 "--corner-height-std", "2", *std]) == 0
     assert np.allclose(json.loads(capsys.readouterr().out)["corners"], c, atol=0.3)

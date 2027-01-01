@@ -38,7 +38,10 @@ def main(argv=None):
     m.add_argument("corners")
     m.add_argument("--calibration", required=True)
     m.add_argument("--surface-height", type=float, required=True, help="plate top, mm")
-    m.add_argument("--surface-height-std", type=float, required=True, help="mm")
+    m.add_argument("--surface-height-std", type=float, required=True,
+                   help="error common to the whole plate, mm")
+    m.add_argument("--corner-height-std", type=float, required=True,
+                   help="unevenness from corner to corner, mm")
     for s in (c, m):
         s.add_argument("--pixel-std", type=float, required=True, help="pixels")
         s.add_argument("--position-std", type=float, required=True, help="mm")
@@ -57,6 +60,7 @@ def main(argv=None):
             r = measure_plate(_read(a.corners, CornerView), CameraModel.load(a.calibration),
                               surface_height=a.surface_height,
                               surface_height_std=a.surface_height_std,
+                              corner_height_std=a.corner_height_std,
                               pixel_std=a.pixel_std, position_std=a.position_std)
             print(json.dumps(r.to_dict(), indent=2))
     except (ValueError, OSError) as e:
