@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The installer of PDF4QT (64-bit, for all users). It always installs everything, the user chooses only the
+     folder. The files come from Files.wxs, which GenerateFiles.cmake writes from the installed tree. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <?define PackageDir="@PDF4QT_PACKAGE_DIR@" ?>
+  <?define RegistryKey="Software\Jakub Melka\PDF4QT" ?>
+
+  <!-- The types of the files. Their names stay in all versions: the default application chosen by the user is
+       stored by them. -->
+  <?define PdfProgId="JakubMelka.PdfDocument" ?>
+  <?define AssemblyProgId="JakubMelka.PdfAssembly" ?>
+  <?define OcrProjectProgId="JakubMelka.OcrProject" ?>
+
+  <Product Id="*" Name="PDF4QT" Language="1033" Version="@PDF4QT_VERSION@" Manufacturer="Jakub Melka" UpgradeCode="26336d8a-b2e7-44fc-9a73-68aa99900c7a">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Manufacturer="Jakub Melka" Keywords="pdf,editor,viewer" />
+
+    <!-- An older version is removed before the first new file is installed (afterInstallValidate, the default):
+         also the 32-bit package of the versions to 1.7.2 with its programs, shortcuts and types of files. A package of
+         the same version is replaced too: Windows Installer compares only the first three numbers of the version, so
+         1.7.2.1 (or a test build of 1.7.2.0) would be installed next to 1.7.2.0 without it. -->
+    <MajorUpgrade Schedule="afterInstallValidate" AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of PDF4QT is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Every file is installed whatever its version is (a). Without it Windows Installer decides before the old version
+         is removed: a library older than the installed one (the runtime of MSVC of another toolset) would not be
+         installed, then removed with the old version, and PDF4QT.exe would not start. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+
+    <Icon Id="PDF4QT.ico" SourceFile="@CMAKE_SOURCE_DIR@\Pdf4QtApp\app-icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="PDF4QT.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://jakubmelka.github.io/" />
+
+    <!-- A new version is offered the folder of the installed one; INSTALLFOLDER of the command line has priority -->
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+    <Property Id="PREVIOUSINSTALLFOLDER" Secure="yes">
+      <RegistrySearch Id="PreviousInstallFolder" Root="HKLM" Key="$(var.RegistryKey)" Name="InstallFolder" Type="raw" Win64="yes" />
+    </Property>
+    <SetProperty Id="INSTALLFOLDER" Value="[PREVIOUSINSTALLFOLDER]" After="AppSearch" Sequence="both">PREVIOUSINSTALLFOLDER AND NOT INSTALLFOLDER</SetProperty>
+
+    <Feature Id="PDF4QT" Title="PDF4QT" Level="1" Absent="disallow" AllowAdvertise="no" ConfigurableDirectory="INSTALLFOLDER">
+      <ComponentRef Id="cmpPDF4QT" />
+      <ComponentRef Id="cmpShortcut" />
+      <ComponentGroupRef Id="InstalledFiles" />
+    </Feature>
+
+    <WixVariable Id="WixUILicenseRtf" Value="explic.rtf" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <UIRef Id="WixUI_InstallDir" />
+  </Product>
+
+  <Fragment>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="PDF4QT">
+          <Component Id="cmpPDF4QT" Guid="{B5D0A7C4-6F0B-4B0C-9E55-0D9D7A3C8E11}">
+            <File Id="filPDF4QT" KeyPath="yes" Source="$(var.PackageDir)/PDF4QT.exe" />
+            <RegistryValue Root="HKLM" Key="$(var.RegistryKey)" Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" />
+
+            <!-- The types of the files. MultiSelectModel=Player: up to 100 selected files are opened, not only 15 (Explorer
+                 does not show Open for more). Explorer starts the command for each of them, the first PDF4QT takes the
+                 files over from the others. -->
+            <RegistryKey Root="HKLM" Key="Software\Classes\$(var.PdfProgId)">
+              <RegistryValue Type="string" Value="PDF Document" />
+              <RegistryValue Key="DefaultIcon" Type="string" Value="[#filPDF4QT],0" />
+              <RegistryValue Key="shell\open" Name="MultiSelectModel" Type="string" Value="Player" />
+              <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#filPDF4QT]&quot; &quot;%1&quot;" />
+            </RegistryKey>
+            <RegistryKey Root="HKLM" Key="Software\Classes\$(var.AssemblyProgId)">
+              <RegistryValue Type="string" Value="PDF Page Assembly" />
+              <RegistryValue Key="DefaultIcon" Type="string" Value="[#filPDF4QT],0" />
+              <RegistryValue Key="shell\open" Name="MultiSelectModel" Type="string" Value="Player" />
+              <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#filPDF4QT]&quot; &quot;%1&quot;" />
+            </RegistryKey>
+            <RegistryKey Root="HKLM" Key="Software\Classes\$(var.OcrProjectProgId)">
+              <RegistryValue Type="string" Value="Text Recognition Project" />
+              <RegistryValue Key="DefaultIcon" Type="string" Value="[#filPDF4QT],0" />
+              <RegistryValue Key="shell\open" Name="MultiSelectModel" Type="string" Value="Player" />
+              <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#filPDF4QT]&quot; &quot;%1&quot;" />
+            </RegistryKey>
+
+            <!-- The names of the types of the removed Editor and Viewer: a user, who has chosen one of these programs
+                 for PDF files, opens them in PDF4QT. They are not offered anywhere. -->
+            <?foreach OldProgId in pdf4qt_default_editor.pdf;pdf4qt_default_viewer.pdf ?>
+            <RegistryKey Root="HKLM" Key="Software\Classes\$(var.OldProgId)">
+              <RegistryValue Type="string" Value="PDF Document" />
+              <RegistryValue Key="DefaultIcon" Type="string" Value="[#filPDF4QT],0" />
+              <RegistryValue Key="shell\open" Name="MultiSelectModel" Type="string" Value="Player" />
+              <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#filPDF4QT]&quot; &quot;%1&quot;" />
+            </RegistryKey>
+            <?endforeach ?>
+
+            <!-- The own files are opened by PDF4QT -->
+            <RegistryKey Root="HKLM" Key="Software\Classes\.pdfasm">
+              <RegistryValue Type="string" Value="$(var.AssemblyProgId)" />
+              <RegistryValue Key="OpenWithProgids" Name="$(var.AssemblyProgId)" Type="string" Value="" />
+            </RegistryKey>
+            <RegistryKey Root="HKLM" Key="Software\Classes\.ocrproj">
+              <RegistryValue Type="string" Value="$(var.OcrProjectProgId)" />
+              <RegistryValue Key="OpenWithProgids" Name="$(var.OcrProjectProgId)" Type="string" Value="" />
+            </RegistryKey>
+
+            <!-- For PDF the program only offers itself (Open with, Default apps), the default application stays -->
+            <RegistryValue Root="HKLM" Key="Software\Classes\.pdf\OpenWithProgids" Name="$(var.PdfProgId)" Type="string" Value="" />
+
+            <RegistryKey Root="HKLM" Key="Software\Classes\Applications\PDF4QT.exe">
+              <RegistryValue Name="FriendlyAppName" Type="string" Value="PDF4QT" />
+              <RegistryValue Key="DefaultIcon" Type="string" Value="[#filPDF4QT],0" />
+              <RegistryValue Key="SupportedTypes" Name=".pdf" Type="string" Value="" />
+              <RegistryValue Key="SupportedTypes" Name=".pdfasm" Type="string" Value="" />
+              <RegistryValue Key="SupportedTypes" Name=".ocrproj" Type="string" Value="" />
+              <RegistryValue Key="shell\open" Name="MultiSelectModel" Type="string" Value="Player" />
+              <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[#filPDF4QT]&quot; &quot;%1&quot;" />
+            </RegistryKey>
+
+            <RegistryKey Root="HKLM" Key="$(var.RegistryKey)\Capabilities">
+              <RegistryValue Name="ApplicationName" Type="string" Value="PDF4QT" />
+              <RegistryValue Name="ApplicationDescription" Type="string" Value="Viewer and editor of PDF documents" />
+              <RegistryValue Name="ApplicationIcon" Type="string" Value="[#filPDF4QT],0" />
+              <RegistryValue Key="FileAssociations" Name=".pdf" Type="string" Value="$(var.PdfProgId)" />
+              <RegistryValue Key="FileAssociations" Name=".pdfasm" Type="string" Value="$(var.AssemblyProgId)" />
+              <RegistryValue Key="FileAssociations" Name=".ocrproj" Type="string" Value="$(var.OcrProjectProgId)" />
+            </RegistryKey>
+            <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="PDF4QT" Type="string" Value="$(var.RegistryKey)\Capabilities" />
+          </Component>
+        </Directory>
+      </Directory>
+
+      <Directory Id="ProgramMenuFolder">
+        <!-- The key of the user is the key path, which Windows Installer requires for a shortcut (ICE43) -->
+        <Component Id="cmpShortcut" Guid="{0E8C4B57-52B7-4C6B-8A0F-6B2A1D94F3C2}">
+          <Shortcut Id="PDF4QT" Name="PDF4QT" Description="Viewer and editor of PDF documents" Target="[INSTALLFOLDER]PDF4QT.exe" WorkingDirectory="INSTALLFOLDER" />
+          <RegistryValue Root="HKCU" Key="$(var.RegistryKey)" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </Directory>
+  </Fragment>
+</Wix>

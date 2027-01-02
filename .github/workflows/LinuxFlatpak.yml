@@ -1,0 +1,118 @@
+name: Linux_Flatpak
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  APP_ID: io.github.JakubMelka.Pdf4qt
+  KDE_RUNTIME_VERSION: '6.11'
+
+jobs:
+  build_ubuntu:
+    # The permission --device=usb of the manifest (scanners) needs flatpak 1.15.11 or newer (ubuntu-24.04 has 1.14)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 150
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Setup Flatpak
+        run: |
+          appstreamcli --version
+          sudo apt-get update
+          sudo apt-get install -y flatpak-builder flatpak
+          sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+
+      - name: Install KDE SDK and Runtime
+        run: |
+          sudo flatpak install -y flathub org.kde.Sdk/x86_64/$KDE_RUNTIME_VERSION org.kde.Platform/x86_64/$KDE_RUNTIME_VERSION
+          flatpak --version
+          flatpak list
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # flatpak-builder keeps the built modules in .flatpak-builder in the working directory. The modules are
+      # reused, when neither the manifest, nor the SDK have changed, only the module pdf4qt (a new commit) is
+      # built again. The key contains the commits of the SDK and of the runtime (an update of them invalidates
+      # the built modules) and the hash of the manifest, a new cache is saved only when one of them changes.
+      - name: 'Flatpak builder cache: Key'
+        id: flatpak-key
+        run: |
+          sdk="$(flatpak info --show-commit org.kde.Sdk//$KDE_RUNTIME_VERSION)"
+          platform="$(flatpak info --show-commit org.kde.Platform//$KDE_RUNTIME_VERSION)"
+          hash="$(printf '%s\n' "$sdk" "$platform" | cat - Flatpak/$APP_ID.json | sha256sum | cut -c1-16)"
+          echo "key=flatpak-builder-v1-$KDE_RUNTIME_VERSION-$hash" >> "$GITHUB_OUTPUT"
+
+      - name: 'Flatpak builder cache: Restore'
+        id: flatpak-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .flatpak-builder
+          key: ${{ steps.flatpak-key.outputs.key }}
+          restore-keys: |
+            flatpak-builder-v1-${{ env.KDE_RUNTIME_VERSION }}-
+
+      - name: Inject Git commit hash into Flatpak manifest
+        run: |
+          COMMIT_HASH=$(git rev-parse HEAD)
+          echo "Current commit hash: $COMMIT_HASH"
+          sed -i "s/PDF4QT_LAST_COMMIT/$COMMIT_HASH/g" ./Flatpak/$APP_ID.json
+
+      # The conditional permission is for the users of an old flatpak, but it can be written only by flatpak 1.17
+      # or newer. Without it, the scanners connected by USB do not work with an old flatpak of the user.
+      - name: Adapt the permissions to flatpak of the runner
+        run: |
+          if ! flatpak build-finish --help | grep -q -- '--device-if='; then
+            sed -i '/"--device-if=/d' ./Flatpak/$APP_ID.json
+          fi
+
+      - name: Build Flatpak
+        run: |
+          flatpak-builder --repo=repo --sandbox --force-clean build-dir ./Flatpak/$APP_ID.json 2>&1 | tee flatpak-builder.log
+          # The package must never contain an unoptimized build (the module is not built again, when it was
+          # restored from the cache)
+          if grep -q "Building module pdf4qt" flatpak-builder.log; then
+            grep -q "Build type - CMAKE_BUILD_TYPE: Release" flatpak-builder.log || { echo "::error::The build type of pdf4qt is not Release"; exit 1; }
+          fi
+
+      # Checked in the finished sandbox: the clean up of the manifest must not remove a needed library
+      - name: Check package
+        run: |
+          flatpak build --filesystem="$PWD:ro" build-dir cmake -DPREFIX=/app -P "$PWD/cmake/CheckLinuxPackage.cmake"
+          flatpak build --runtime build-dir PDF4QT --version
+          # Scan to PDF loads SANE at run time
+          flatpak build --runtime build-dir sh -c 'ls /app/lib/libsane.so.1 /app/lib/sane/libsane-escl.so.1 /app/lib/sane/libsane-airscan.so.1 /app/etc/sane.d/dll.conf'
+
+      # Saved only after a successful build, a cache with an exact key is never saved again and so it must
+      # contain all modules
+      - name: 'Flatpak builder cache: Clean up'
+        if: steps.flatpak-cache.outputs.cache-hit != 'true'
+        run: |
+          # Build directories and temporary files are not part of the cache
+          rm -rf .flatpak-builder/build .flatpak-builder/rofiles
+          du -sh .flatpak-builder
+
+      - name: 'Flatpak builder cache: Save'
+        if: steps.flatpak-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .flatpak-builder
+          key: ${{ steps.flatpak-key.outputs.key }}
+
+      - name: Build Flatpak Package
+        run: |
+          flatpak build-bundle repo $APP_ID.flatpak $APP_ID
+
+      - name: Upload Flatpak Package
+        uses: actions/upload-artifact@v7
+        with:
+          name: io.github.JakubMelka.Pdf4qt.flatpak
+          path: ./io.github.JakubMelka.Pdf4qt.flatpak
+          retention-days: 7
+          compression-level: 0
